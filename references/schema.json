@@ -1,0 +1,41 @@
+{
+  "note": "字段字典（示意）；实际以 case.json 的 output_contract 为准并取并集",
+  "fields": {
+    "case_id": "string",
+    "status": "success|partial|blocked",
+    "method": "TFA",
+    "artifacts": {
+      "editable_source": "path",
+      "export": [
+        "path"
+      ],
+      "source_map": "path|object"
+    },
+    "evidence_map": "object (逐条元素/页→来源)",
+    "export_checks": {
+      "format": "string",
+      "resolution": "string",
+      "font": "string",
+      "color": "string",
+      "linewidth": "string"
+    },
+    "usage_gain_evidence": {
+      "baseline": "string",
+      "quality_delta": "string",
+      "verification": "string"
+    },
+    "uncertainties": [
+      "string"
+    ],
+    "human_review_items": [
+      "string"
+    ],
+    "change_log": [
+      {
+        "step": "int",
+        "action": "string",
+        "reason": "string"
+      }
+    ]
+  }
+}
