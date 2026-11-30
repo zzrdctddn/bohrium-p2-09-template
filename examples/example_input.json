@@ -1,0 +1,16 @@
+{
+  "case_id": "DEMO-NOT-A-REAL-CASE",
+  "task": "学术 PPT 模板与格式适配（示意输入，非真实案例）",
+  "materials": [
+    "<材料中实际文件路径，示意>"
+  ],
+  "constraints": {
+    "output_format": "<目标格式，示意>",
+    "template": "<模板路径，示意>"
+  },
+  "output_contract_hint": {
+    "editable_source": "路径",
+    "export": "数组",
+    "evidence_map": "对象/路径"
+  }
+}
