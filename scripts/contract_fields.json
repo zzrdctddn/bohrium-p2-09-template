@@ -1,0 +1,13 @@
+{
+  "required": [
+    "case_id",
+    "status",
+    "method",
+    "artifacts",
+    "evidence_map",
+    "export_checks",
+    "usage_gain_evidence",
+    "change_log"
+  ],
+  "note": "v3: 双通道文件为可选提示，不作为 PASS 条件"
+}
