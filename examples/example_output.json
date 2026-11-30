@@ -8,7 +8,9 @@
     "export": [
       "/app/output/adapted.pdf"
     ],
-    "source_map": "adapt_log.json：每页 layout 名+来源；template_contract.json 为模板规则"
+    "source_map": "adapt_log.json：每页 layout 名+来源；template_contract.json 为模板规则",
+    "build_report": "build_report.json（构建器产物清单：ok/元素数/图层数/missing_source_anchor）",
+    "spec": "spec.json（填入真实材料内容后交给构建器）"
   },
   "evidence_map": {
     "page-1": {
