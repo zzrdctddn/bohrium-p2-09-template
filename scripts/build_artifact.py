@@ -1,20 +1,28 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""spec -> editable artifact + real preview, dependency-light.
+"""spec -> editable artifact + real preview, dependency-light, ZERO-COORDINATE.
 
 Usage:
   python build_artifact.py --spec /app/work/spec.json --out /app/output [--name deliverable]
 
-Modes (spec["mode"]):
-  svg   : layered editable SVG (selectable <text>, one <g> per layer, data-source-anchor)
-          + real PDF preview (reportlab) + PNG preview (fitz/PyMuPDF render of that PDF)
-  pptx  : editable PPTX with title/bullets/notes (python-pptx) + an evidence-map slide
-          + PDF preview (libreoffice when available, else a real reportlab text render)
-
+The executing agent only supplies SCIENTIFIC CONTENT (entities / relations / data
+with source anchors). Layout, rendering, export and provenance are deterministic.
 The script NEVER invents scientific content: it only renders what is in the spec.
-Every element/slide must carry a source_anchor; missing ones are reported, not fabricated.
+
+Modes (spec["mode"]):
+  svg    : layered editable SVG. Provide elements/relations WITHOUT x/y -> auto
+           layered layout (left-to-right by dependency depth). Explicit x/y still
+           honoured. Selectable <text>, one <g> per layer, data-source-anchor.
+           Real PDF (reportlab) + PNG (fitz render of that PDF) previews.
+  chart  : data-driven scientific chart. Provide datasets + chart_type -> matplotlib
+           figure (PDF/PNG/SVG) + the exact plotted data saved as editable CSV/JSON.
+  pptx   : editable PPTX (title/bullets/notes + evidence-map slide) + PDF preview.
+           Slides need only title/bullets/claim/source_anchor/evidence.
+
+Every element/relation/slide/dataset must carry a source_anchor; missing ones are
+reported in build_report.json (missing_source_anchor), never fabricated.
 """
-import argparse, json, os, sys, html, datetime
+import argparse, json, os, sys, html, datetime, csv
 
 ERRS = []
 
@@ -31,11 +39,68 @@ def anchors(obj):
     return bool(obj.get("source_anchor"))
 
 
-# ---------------- SVG mode ----------------
-
 def esc(s):
     return html.escape(safe(s), quote=True)
 
+
+# ---------------- deterministic layout (zero-coordinate) ----------------
+
+def auto_layout(elements, relations, W, H):
+    """Assign x/y/w/h to elements lacking coordinates using layered DAG layout.
+    Depth = longest path from any root along relations (from -> to). Handles cycles
+    by ignoring back edges within one relaxation pass. Elements within a layer are
+    stacked vertically and centred. Groups are kept together where possible.
+    """
+    ids = [e.get("id") for e in elements]
+    idset = set(ids)
+    incoming = {i: 0 for i in ids}
+    outgoing = {i: [] for i in ids}
+    for r in relations:
+        a, b = r.get("from"), r.get("to")
+        if a in idset and b in idset and a != b:
+            outgoing[a].append(b)
+            incoming[b] += 1
+    # topological order (Kahn); cycles appended at end
+    order = []
+    indeg = dict(incoming)
+    queue = [i for i in ids if indeg[i] == 0]
+    while queue:
+        n = queue.pop(0)
+        order.append(n)
+        for m in outgoing[n]:
+            indeg[m] -= 1
+            if indeg[m] == 0:
+                queue.append(m)
+    for i in ids:
+        if i not in order:
+            order.append(i)
+    depth = {i: 0 for i in ids}
+    for n in order:
+        for m in outgoing[n]:
+            if depth[m] < depth[n] + 1:
+                depth[m] = depth[n] + 1
+    layers = {}
+    for e in elements:
+        layers.setdefault(depth.get(e.get("id"), 0), []).append(e)
+    maxdepth = max(layers.keys()) if layers else 0
+    ncols = maxdepth + 1
+    ew, eh = 150, 46
+    col_gap = (W - 80 - ew) / max(ncols, 1)
+    for d, els in layers.items():
+        n = len(els)
+        total_h = n * eh + (n - 1) * 18
+        y0 = max(70, (H - 40 - total_h) / 2)
+        for idx, e in enumerate(els):
+            if "x" in e and "y" in e:
+                continue
+            e["x"] = 40 + d * col_gap
+            e["y"] = y0 + idx * (eh + 18)
+            e["w"] = e.get("w", ew)
+            e["h"] = e.get("h", eh)
+    return elements
+
+
+# ---------------- SVG mode ----------------
 
 def build_svg(spec, out, name):
     W = int(spec.get("canvas", {}).get("width", 1200))
@@ -44,6 +109,10 @@ def build_svg(spec, out, name):
     els = spec.get("elements") or []
     rels = spec.get("relations") or []
     legend = spec.get("legend") or []
+    # zero-coordinate path: auto layout when any element lacks x/y
+    if els and any(("x" not in e or "y" not in e) for e in els):
+        auto_layout(els, rels, W, H)
+        note("auto_layout applied: %d elements positioned by dependency depth" % len(els))
     groups = sorted(set([e.get("group", "default") for e in els]))
 
     pal = ["#2E6FB7", "#C0392B", "#27865A", "#8E5BB7", "#C77B22", "#1F7A8C", "#6B6B6B"]
@@ -58,10 +127,8 @@ def build_svg(spec, out, name):
              f'font-size="20" font-weight="bold" fill="#1A1A1A">{esc(title)}</text>')
     L.append('  </g>')
 
-    # relations layer (under nodes)
     L.append('  <g id="layer-relations" data-layer="relations">')
     byid = {e.get("id"): e for e in els}
-    arrow_defs = set()
     for r in rels:
         a, b = byid.get(r.get("from")), byid.get(r.get("to"))
         if not a or not b:
@@ -83,10 +150,8 @@ def build_svg(spec, out, name):
             mx, my = (x1 + x2) / 2, (y1 + y2) / 2 - 6
             L.append(f'    <text x="{mx:.1f}" y="{my:.1f}" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" '
                      f'font-size="11" fill="#444">{esc(r["label"])}</text>')
-        arrow_defs.add("arrow" if end.endswith("arrow)") else "tbar")
     L.append('  </g>')
 
-    # element groups
     for g in groups:
         L.append(f'  <g id="layer-{esc(g)}" data-layer="element" data-group="{esc(g)}">')
         for e in [x for x in els if x.get("group", "default") == g]:
@@ -104,7 +169,6 @@ def build_svg(spec, out, name):
                      f'font-family="DejaVu Sans, Arial, sans-serif" font-size="13" fill="#152238">{esc(label)}</text>')
         L.append('  </g>')
 
-    # legend layer
     L.append('  <g id="layer-legend" data-layer="legend">')
     for i, it in enumerate(legend):
         x, y = 24, H - 24 - 20 * (len(legend) - 1 - i)
@@ -126,7 +190,6 @@ def build_svg(spec, out, name):
         f.write("\n".join(L))
 
     previews = {"svg": os.path.basename(svg_path)}
-    # PDF via reportlab
     try:
         from reportlab.pdfgen import canvas as rl_canvas
         from reportlab.lib.pagesizes import landscape
@@ -166,7 +229,6 @@ def build_svg(spec, out, name):
         previews["pdf"] = os.path.basename(pdf_path)
     except Exception as e:
         note("pdf preview skipped: %s" % e)
-    # PNG via fitz render of the real PDF
     if "pdf" in previews:
         try:
             import fitz
@@ -185,6 +247,115 @@ def build_svg(spec, out, name):
             "missing_source_anchor": missing_anchor}
 
 
+# ---------------- data-driven chart mode ----------------
+
+def build_chart(spec, out, name):
+    """Data-driven scientific chart. The exact plotted dataset is saved as editable
+    CSV/JSON beside the figure; provenance anchors are copied through."""
+    title = safe(spec.get("title") or spec.get("case_id") or "chart")
+    chart_type = safe(spec.get("chart_type") or "bar").lower()
+    datasets = spec.get("datasets") or []
+    report = {"mode": "chart", "artifacts": {}, "chart_type": chart_type,
+              "missing_source_anchor": sum(1 for d in datasets if not anchors(d))}
+    if not datasets:
+        note("no datasets supplied")
+        return report
+    # save editable data first
+    try:
+        rows = []
+        for d in datasets:
+            for k, v in zip(d.get("labels", []), d.get("values", [])):
+                rows.append([safe(d.get("series") or "series"), safe(k), safe(v), safe(d.get("source_anchor"))])
+        csv_path = os.path.join(out, name + "_data.csv")
+        with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:
+            w = csv.writer(f)
+            w.writerow(["series", "category", "value", "source_anchor"])
+            w.writerows(rows)
+        report["artifacts"]["editable_data_csv"] = os.path.basename(csv_path)
+        data_path = os.path.join(out, name + "_data.json")
+        json.dump(datasets, open(data_path, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+        report["artifacts"]["editable_data_json"] = os.path.basename(data_path)
+    except Exception as e:
+        note("editable data save failed: %s" % e)
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        fig, ax = plt.subplots(figsize=(9, 5.5))
+        for d in datasets:
+            labels = [safe(x) for x in d.get("labels", [])]
+            vals = d.get("values", [])
+            if chart_type in ("bar", "grouped_bar"):
+                ax.bar(labels, vals, label=safe(d.get("series") or "series"))
+            elif chart_type == "line":
+                ax.plot(labels, vals, marker="o", label=safe(d.get("series") or "series"))
+            else:
+                ax.bar(labels, vals, label=safe(d.get("series") or "series"))
+        ax.set_title(title)
+        ax.set_xlabel(safe(spec.get("x_label")))
+        ax.set_ylabel(safe(spec.get("y_label")))
+        if any(d.get("series") for d in datasets):
+            ax.legend()
+        fig.tight_layout()
+        for ext in ("svg", "pdf", "png"):
+            p = os.path.join(out, name + "." + ext)
+            fig.savefig(p, bbox_inches="tight", dpi=300)
+            report["artifacts"][ext] = os.path.basename(p)
+        plt.close(fig)
+    except Exception as e:
+        note("matplotlib chart failed: %s; falling back to reportlab bar chart" % e)
+        try:
+            from reportlab.pdfgen import canvas as rl_canvas
+            from reportlab.lib.pagesizes import A4
+            from reportlab.lib import colors
+            pdf_path = os.path.join(out, name + ".pdf")
+            c = rl_canvas.Canvas(pdf_path, pagesize=A4)
+            c.setFont("Helvetica-Bold", 15)
+            c.drawString(50, 800, title[:85])
+            pal = [colors.HexColor("#2E6FB7"), colors.HexColor("#C0392B"),
+                   colors.HexColor("#27865A"), colors.HexColor("#8E5BB7")]
+            y0, base, maxv = 130, 110, 1.0
+            for d in datasets:
+                maxv = max(maxv, max([abs(float(v)) for v in d.get("values", [])] or [1]))
+            nseries = len(datasets)
+            ncat = max([len(d.get("labels", [])) for d in datasets] or [1])
+            slot = 520 / max(ncat, 1)
+            for si, d in enumerate(datasets):
+                c.setFillColor(pal[si % len(pal)])
+                for ci, (lab, val) in enumerate(zip(d.get("labels", []), d.get("values", []))):
+                    try:
+                        v = float(val)
+                    except Exception:
+                        v = 0.0
+                    x = 70 + ci * slot + si * (slot / max(nseries, 1)) * 0.6
+                    h = (v / maxv) * 560
+                    c.rect(x, y0, slot / max(nseries, 1) * 0.55, h, stroke=0, fill=1)
+                    c.setFillColor(colors.black)
+                    c.setFont("Helvetica", 8)
+                    c.drawCentredString(x + 8, y0 - 14, safe(lab)[:12])
+                    c.setFillColor(pal[si % len(pal)])
+            c.setFillColor(colors.black)
+            c.setFont("Helvetica", 9)
+            c.drawString(50, 90, "source: " + " | ".join(safe(d.get("source_anchor"))[:40] for d in datasets)[:110])
+            c.save()
+            report["artifacts"]["pdf"] = os.path.basename(pdf_path)
+            report["pdf_method"] = "reportlab-bar (matplotlib unavailable)"
+            try:
+                import fitz
+                doc = fitz.open(pdf_path)
+                pix = doc[0].get_pixmap(matrix=fitz.Matrix(2, 2), alpha=False)
+                png_path = os.path.join(out, name + ".png")
+                pix.save(png_path)
+                report["artifacts"]["png"] = os.path.basename(png_path)
+            except Exception:
+                pass
+        except Exception as e2:
+            note("reportlab chart fallback failed: %s" % e2)
+    if report["missing_source_anchor"]:
+        note("%d dataset(s) missing source_anchor" % report["missing_source_anchor"])
+    return report
+
+
 # ---------------- PPTX mode ----------------
 
 def build_pptx(spec, out, name):
@@ -192,21 +363,17 @@ def build_pptx(spec, out, name):
     title = safe(spec.get("title") or spec.get("case_id") or "presentation")
     report = {"mode": "pptx", "artifacts": {}, "slide_count": 0,
               "missing_source_anchor": sum(1 for s in slides if not anchors(s))}
-
     try:
         from pptx import Presentation
         from pptx.util import Inches, Pt
     except Exception as e:
         note("python-pptx unavailable: %s" % e)
         return report
-
     prs = Presentation()
-    # title slide
     s0 = prs.slides.add_slide(prs.slide_layouts[0])
     s0.shapes.title.text = title
     if len(s0.placeholders) > 1:
         s0.placeholders[1].text = safe(spec.get("subtitle") or "")
-    # content slides
     for p in slides:
         sl = prs.slides.add_slide(prs.slide_layouts[1])
         try:
@@ -228,7 +395,6 @@ def build_pptx(spec, out, name):
             sl.notes_slide.notes_text_frame.text = notes
         except Exception as e:
             note("notes write failed: %s" % e)
-    # evidence map slide
     ev = prs.slides.add_slide(prs.slide_layouts[1])
     ev.shapes.title.text = "证据映射 / Evidence map"
     tf = ev.placeholders[1].text_frame
@@ -242,8 +408,6 @@ def build_pptx(spec, out, name):
     report["slide_count"] = len(slides) + 2
     if report["missing_source_anchor"]:
         note("%d slide(s) missing source_anchor" % report["missing_source_anchor"])
-
-    # PDF preview: libreoffice if present, else real reportlab render of slide text
     converted = False
     import shutil, subprocess
     soffice = shutil.which("soffice") or shutil.which("libreoffice")
@@ -299,8 +463,9 @@ def main():
         print(json.dumps({"ok": False, "error": "spec load failed: %s" % e}, ensure_ascii=False))
         return 2
     mode = spec.get("mode", "svg")
+    fn = {"svg": build_svg, "chart": build_chart, "pptx": build_pptx}.get(mode, build_svg)
     try:
-        rep = build_svg(spec, args.out, args.name) if mode == "svg" else build_pptx(spec, args.out, args.name)
+        rep = fn(spec, args.out, args.name)
     except Exception as e:
         print(json.dumps({"ok": False, "error": "build failed: %s" % e}, ensure_ascii=False))
         return 3
