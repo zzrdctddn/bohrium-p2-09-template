@@ -1,0 +1,39 @@
+{
+  "mode": "pptx",
+  "case_id": "DEMO-NOT-A-REAL-CASE",
+  "title": "示例：CRISPR 筛选研究报告（演示值，非真实案例）",
+  "subtitle": "组会汇报 · 12 分钟 · 8 页",
+  "slides": [
+    {
+      "title": "研究问题",
+      "bullets": [
+        "筛选耐药相关基因",
+        "基于全基因组 CRISPR 文库"
+      ],
+      "claim": "识别耐药关键基因",
+      "source_anchor": "paper.pdf 第1页摘要",
+      "evidence": "Fig S1"
+    },
+    {
+      "title": "方法",
+      "bullets": [
+        "文库转染",
+        "药物筛选",
+        "测序计数"
+      ],
+      "claim": "CRISPR 筛选流程可复现",
+      "source_anchor": "paper.pdf 第2页 Methods",
+      "evidence": "Fig 1"
+    },
+    {
+      "title": "关键结果",
+      "bullets": [
+        "命中基因 A、B",
+        "验证实验一致"
+      ],
+      "claim": "基因 A 为主要耐药因子",
+      "source_anchor": "paper.pdf 第3页 Fig2",
+      "evidence": "Fig 2"
+    }
+  ]
+}
