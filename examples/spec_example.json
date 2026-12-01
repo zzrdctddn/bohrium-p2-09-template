@@ -1,36 +1,20 @@
 {
   "mode": "pptx",
   "case_id": "DEMO-NOT-A-REAL-CASE",
-  "title": "示例：研究报告（演示值）",
-  "subtitle": "组会汇报 · 12 分钟 · 8 页",
   "slides": [
     {
-      "title": "研究问题",
+      "title": "DEMO 标题（非真实案例答案）",
       "bullets": [
-        "问题背景",
-        "研究目标"
+        "DEMO 要点一",
+        "DEMO 要点二"
       ],
-      "claim": "识别关键因子",
-      "source_anchor": "paper.pdf p1 摘要",
-      "evidence": "Fig S1"
-    },
-    {
-      "title": "方法",
-      "bullets": [
-        "方法步骤"
-      ],
-      "claim": "流程可复现",
-      "source_anchor": "paper.pdf p2 Methods",
-      "evidence": "Fig 1"
-    },
-    {
-      "title": "结果",
-      "bullets": [
-        "关键发现"
-      ],
-      "claim": "因子 A 为主因",
-      "source_anchor": "paper.pdf p3 Fig2",
-      "evidence": "Fig 2"
+      "claim": "DEMO 主张来自材料",
+      "source_anchor": "demo_material.txt 第1段（示意）",
+      "evidence": {
+        "file": "demo_material.txt",
+        "locator": "第1段",
+        "quote": "DEMO claim appears here"
+      }
     }
   ]
 }

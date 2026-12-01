@@ -30,3 +30,9 @@
 - 创新增益(15)：TFA 的账本与一致性核验为基线难稳定实现的能力，见 `references/method.md`。
 - 可靠体验(10)：Step 0 边界 + §6 异常处理表 + 单次自检器。
 - 生态贡献(10)：字段字典、模板、示例见 `references/`/`assets/`/`examples/`。
+
+## v8 结果契约强化
+
+- `scripts/init_result.py` 先落盘诚实骨架，根上镜像 output_contract 字段。
+- `scripts/finalize_result.py` 从 spec 生成 evidence_map/document_structure，回查逐字引用，按校验决定 parse.status/case_status/status。
+- `scripts/verify_result.py` 单次打印九项校验；`evidence.quote` 必须逐字连续，不得补造。

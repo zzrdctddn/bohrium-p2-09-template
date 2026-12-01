@@ -1,73 +1,63 @@
 #!/usr/bin/env python3
-"""result.json 交付前机器自检器（v3：单次辅助，不循环到 PASS）。
-
-用法: python scripts/verify_result.py /app/output/result.json
-检查: JSON 可解析/必填字段/case_id/状态/证据映射可回溯/增益证据非空/主产物与导出件存在/无占位符。
-"""
+# -*- coding: utf-8 -*-
+"""Single-pass delivery check for v8 result.json. Prints every verification item."""
 import json, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+HARD = ["contract_fields_complete","case_id_matches","artifacts_exist",
+        "source_anchors_present","evidence_quotes_verified","status_consistent"]
 
 def load_fields():
     try:
-        with open(os.path.join(HERE, "contract_fields.json"), encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return {}
+        with open(os.path.join(HERE,"contract_fields.json"), encoding="utf-8") as f:
+            return json.load(f).get("required", [])
+    except Exception: return []
 
-def placeholder(s):
-    if not isinstance(s, str):
-        return True
-    t = s.strip()
-    return (not t) or t.startswith("<") or "示意" in t[:6] or t in {"...", "-", "N/A", "TODO", "not_observed", "not_measured"}
+def blank(s):
+    if not isinstance(s,str): return False
+    t=s.strip()
+    return (not t) or t.startswith("<") or t in {"TODO","N/A","not_measured","not_observed","..."}
 
 def main():
-    if len(sys.argv) < 2:
+    if len(sys.argv)<2:
         print("usage: verify_result.py <result.json>"); return 2
-    path = sys.argv[1]
-    problems, notes = [], []
+    p=sys.argv[1]
     try:
-        with open(path, encoding="utf-8") as f:
-            obj = json.load(f)
+        r=json.load(open(p,encoding="utf-8"))
     except Exception as e:
-        print(f"[需修复] JSON 不可解析: {e}"); return 1
-
-    fields = load_fields().get("required", ["case_id", "status", "artifacts", "usage_gain_evidence"])
-    for k in fields:
-        if k not in obj:
-            problems.append(f"缺少必填字段: {k}")
-    if placeholder(obj.get("case_id")):
-        problems.append("case_id 为空或占位")
-    if obj.get("status") not in ("success", "partial", "blocked"):
-        problems.append("status 取值非法")
-    # 占位符扫描（字符串叶子）
-    def walk(o, p=""):
-        if isinstance(o, dict):
-            for k, v in o.items(): walk(v, f"{p}.{k}")
-        elif isinstance(o, list):
-            for i, v in enumerate(o): walk(v, f"{p}[{i}]")
-        elif isinstance(o, str) and placeholder(o) and "usage_gain_evidence" not in p and "uncertainties" not in p:
-            notes.append(f"疑似占位/空值: {p}")
-    walk(obj)
-    uge = obj.get("usage_gain_evidence", {})
-    if isinstance(uge, dict):
-        for k in ("baseline", "quality_delta", "verification"):
-            if k not in uge or placeholder(uge.get(k)):
-                notes.append(f"usage_gain_evidence.{k} 为空/占位（如实标 not_observed 亦可）")
-    out_dir = os.path.dirname(os.path.abspath(path))
-    arts = obj.get("artifacts", {})
-    src = arts.get("editable_source") if isinstance(arts, dict) else None
-    if src and not os.path.exists(os.path.join(out_dir, os.path.basename(str(src)))) and not os.path.exists(str(src)):
-        notes.append(f"可编辑源文件未发现: {src}（运行时产物，note 不阻断）")
-
-    print("=" * 60)
-    print(f"result.json 自检报告: {path}")
-    print("=" * 60)
-    for n in notes: print("[NOTE]", n)
-    for p in problems: print("[需修复]", p)
+        print("[需修复] JSON 不可解析:",e); return 1
+    problems, notes = [], []
+    for k in ["case_id","status","parse","case_status","evidence_map","document_structure",
+              "verification","artifacts","export_checks","usage_gain_evidence","change_log"]:
+        if k not in r: problems.append("缺少字段: "+k)
+    for k in load_fields():
+        if k not in r: problems.append("缺少合同字段: "+k)
+        elif r[k] in (None,"") and not isinstance(r[k],dict): problems.append("合同字段为空: "+k)
+    if blank(r.get("case_id")): problems.append("case_id 为空或占位")
+    if r.get("status") not in ("success","partial","blocked"): problems.append("status 取值非法")
+    if r.get("case_status") not in ("complete","incomplete","blocked"): problems.append("case_status 取值非法")
+    v=r.get("verification") if isinstance(r.get("verification"),dict) else {}
+    for k in HARD:
+        if v.get(k) is not True: problems.append("硬校验未通过: "+k)
+    for k,x in v.items():
+        if k not in ("notes","summary"):
+            print("  [%s] %s" % ("PASS" if x is True else "FAIL", k))
+    em=r.get("evidence_map") if isinstance(r.get("evidence_map"),dict) else {}
+    for k,e in em.items():
+        if isinstance(e,dict) and e.get("quote_verified") is False:
+            problems.append("逐字引用未命中: "+str(k))
+    if not em: notes.append("evidence_map 为空")
+    if r.get("case_status")=="complete" and r.get("status")!="success":
+        problems.append("状态不一致: complete 但 status 非 success")
+    if r.get("case_status") in ("incomplete","blocked") and r.get("status")=="success":
+        problems.append("状态不一致: 未完成却写 success")
+    print("="*60)
+    print("verification summary:",v.get("summary","n/a"))
+    for n in notes: print("[NOTE]",n)
+    for x in problems: print("[需修复]",x)
     if problems:
-        print(f"结果: 需修复 {len(problems)} 项"); return 1
-    print(f"结果: PASS（提示 {len(notes)} 项，请人工确认）"); return 0
+        print("结果: 需修复 %d 项"%len(problems)); return 1
+    print("结果: PASS（提示 %d 项）"%len(notes)); return 0
 
-if __name__ == "__main__":
+if __name__=="__main__":
     sys.exit(main())
