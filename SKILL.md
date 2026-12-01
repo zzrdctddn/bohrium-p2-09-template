@@ -10,6 +10,8 @@ license: MIT
 > **执行铁律**：图中/页中/图表中每个实体、数值、单位、引用都必须来自 `/input/case.json` 与材料原文；禁止补造。先落盘诚实骨架，再由校验决定状态，不让乐观状态代替证据。
 > **本题焦点**：模板适配：字体/字号/配色/页边距/母版映射显式记录；保真核验
 
+> **本题验收补充**：交付前逐条核对：字体/字号/配色/页边距/母版映射是否显式记录，是否做了保真核验。
+
 ## Workflow（严格按顺序，预算 64 请求 / 900 秒）
 
 1. **先落盘骨架**（1 次工具调用）：
@@ -37,6 +39,8 @@ license: MIT
    python /skills/weekly-skill/scripts/verify_result.py /app/output/result.json
    ```
    只修明显问题，不循环到 PASS；预算将尽时保留已落盘部分结果。
+> **脚本兜底**：若 `init_result.py` / `finalize_result.py` 因沙箱差异报错，不要卡住——直接按 §输出契约 手工写出 `result.json`（含 `parse.status`、`case_status`、`verification` 九项），继续构建与自检；产物与诚实状态优先于脚本是否跑通。
+
 
 ## Validation（九项，脚本逐条输出 pass/fail）
 

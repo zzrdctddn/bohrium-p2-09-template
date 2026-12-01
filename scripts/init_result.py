@@ -24,6 +24,13 @@ def contract_keys(case):
                 else: rec(v)
     rec(c)
     if isinstance(c, str): add(c)
+    if not keys:
+        try:
+            here = os.path.dirname(os.path.abspath(__file__))
+            with open(os.path.join(here, "contract_fields.json"), encoding="utf-8") as f:
+                keys = [k for k in json.load(f).get("required", []) if isinstance(k, str)]
+        except Exception:
+            keys = []
     return keys
 
 def main():

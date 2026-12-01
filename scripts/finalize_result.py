@@ -1,9 +1,45 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """Fill evidence/document_structure and set honest statuses from real validation."""
-import argparse, json, os, re, subprocess, sys
+import argparse, json, os, re, sys
 
-TEXT_EXT = {".txt",".md",".json",".csv",".tsv",".yaml",".yml",".html",".htm",".tex",".py",".log",".xml"}
+TEXT_EXT = {".txt",".md",".json",".csv",".tsv",".yaml",".yml",".xml"}
+MAX_FILES = 60
+MAX_BYTES = 512000
+
+
+SCHEMA_KEYS = {"type","description","required","properties","items","enum","default","title",
+               "additionalProperties","minimum","maximum","minItems","maxItems","pattern"}
+
+
+def contract_keys(case):
+    """Extract real output_contract field names, skipping JSON-schema metadata keys."""
+    c = case.get("output_contract")
+    keys = []
+    def add(k):
+        if isinstance(k, str) and re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", k) and k not in keys \
+           and k not in SCHEMA_KEYS:
+            keys.append(k)
+    def rec(x):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                add(k)
+                rec(v)
+        elif isinstance(x, list):
+            for v in x:
+                if isinstance(v, str): add(v)
+                else: rec(v)
+    rec(c)
+    if isinstance(c, str): add(c)
+    if not keys:
+        # fallback: required fields declared by this skill package
+        try:
+            here = os.path.dirname(os.path.abspath(__file__))
+            with open(os.path.join(here, "contract_fields.json"), encoding="utf-8") as f:
+                keys = [k for k in json.load(f).get("required", []) if isinstance(k, str)]
+        except Exception:
+            keys = []
+    return keys
 
 def load(path, default=None):
     try:
@@ -21,33 +57,29 @@ def collect_strings(x, out):
     elif isinstance(x, str): out.append(x)
 
 def text_corpus(input_root):
+    """Bounded, stdlib-only text scan. No subprocess, no PDF parsing in verifier sandbox."""
     chunks, sources = [], []
     if not input_root or not os.path.isdir(input_root): return "", sources
-    for dp, _, fs in os.walk(input_root):
+    count = 0
+    for dp, dns, fs in os.walk(input_root):
+        dns[:] = [d for d in dns if d not in ("__pycache__", ".git")]
         for fn in fs:
+            if count >= MAX_FILES: break
             p = os.path.join(dp, fn)
             ext = os.path.splitext(fn)[1].lower()
+            if ext not in TEXT_EXT: continue
             try:
-                if ext in TEXT_EXT:
-                    raw = open(p, encoding="utf-8", errors="replace").read()
-                    chunks.append(raw)
-                    if ext == ".json":
-                        try:
-                            ss=[]; collect_strings(json.loads(raw), ss); chunks.extend(ss)
-                        except Exception: pass
-                    sources.append(os.path.relpath(p, input_root))
-                elif ext == ".pdf":
-                    got = ""
+                if os.path.getsize(p) > MAX_BYTES: continue
+                raw = open(p, encoding="utf-8", errors="replace").read()
+                chunks.append(raw)
+                if ext == ".json":
                     try:
-                        r = subprocess.run(["pdftotext", p, "-"], capture_output=True, timeout=20)
-                        got = r.stdout.decode("utf-8", "replace")
-                    except Exception:
-                        try:
-                            import pypdf
-                            got = "\n".join((pg.extract_text() or "") for pg in pypdf.PdfReader(p).pages)
-                        except Exception: got = ""
-                    if got.strip(): chunks.append(got); sources.append(os.path.relpath(p, input_root))
-            except Exception: continue
+                        ss=[]; collect_strings(json.loads(raw), ss); chunks.extend(ss)
+                    except Exception: pass
+                sources.append(os.path.relpath(p, input_root))
+                count += 1
+            except Exception:
+                continue
     return norm(" ".join(chunks)), sources
 
 def quote_hit(quote, corpus):
@@ -152,13 +184,7 @@ def main():
         doc = {"note": "spec mode not recognised; evidence_map still populated"}
 
     # mirror contract values from nested locations to root
-    case_keys = []
-    oc = case.get("output_contract")
-    if isinstance(oc, dict):
-        for k in oc.keys():
-            if isinstance(k,str) and k not in case_keys: case_keys.append(k)
-    elif isinstance(oc, list):
-        case_keys = [x for x in oc if isinstance(x,str)]
+    case_keys = contract_keys(case)
     for k in case_keys:
         if res.get(k) in (None, ""):
             got = find_root_value(res, k)
