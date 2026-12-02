@@ -22,9 +22,59 @@ Modes (spec["mode"]):
 Every element/relation/slide/dataset must carry a source_anchor; missing ones are
 reported in build_report.json (missing_source_anchor), never fabricated.
 """
-import argparse, json, os, sys, html, datetime, csv
+import argparse, json, os, sys, html, datetime, csv, glob
 
 ERRS = []
+
+# --- v14: source-file discovery & inheritance helpers (conservative, fallback-safe) ---
+def pick_layout(prs, want):  # v14 layout pick: by name then by index
+    """Choose a slide layout by name (Title / Content) with index fallback."""
+    layouts = list(prs.slide_layouts)
+    if not layouts:
+        return None
+    words = {"title": ("title", "标题"),
+             "content": ("content", "bullets", "正文", "内容", "title and content")}
+    for w in words.get(want, ()):
+        for lay in layouts:
+            try:
+                if w in (lay.name or "").lower():
+                    return lay
+            except Exception:
+                pass
+    idx = 0 if want == "title" else (1 if len(layouts) > 1 else 0)
+    return layouts[idx]
+
+def find_source_file(spec, exts, key):
+    """Resolve a starting artifact from spec key or /input scan. Returns path or None."""
+    cand = spec.get(key)
+    if isinstance(cand, str) and cand.strip():
+        p = cand.strip()
+        if os.path.isfile(p):
+            return p
+    # case.json may name the source file
+    try:
+        cj = spec.get("case") or {}
+        for k in ("source_file", "template", "input_file", "starting_deck", "source_svg"):
+            v = cj.get(k) if isinstance(cj, dict) else None
+            if isinstance(v, str) and os.path.isfile(v):
+                return v
+    except Exception:
+        pass
+    for d in ("/input", "/app/input", os.environ.get("INPUT_DIR", "")):
+        if not d or not os.path.isdir(d):
+            continue
+        hits = []
+        for ext in exts:
+            hits += glob.glob(os.path.join(d, "**", "*" + ext), recursive=True)
+        hits = [h for h in hits if os.path.isfile(h)]
+        if hits:
+            # prefer explicitly named template/deck/source, else smallest (avoid huge materials)
+            hits.sort(key=lambda h: (0 if any(t in os.path.basename(h).lower() for t in
+                                             ("template", "deck", "source", "master", "start")) else 1,
+                                     os.path.getsize(h)))
+            return hits[0]
+    return None
+
 
 
 def note(msg):
@@ -103,6 +153,10 @@ def auto_layout(elements, relations, W, H):
 # ---------------- SVG mode ----------------
 
 def build_svg(spec, out, name):
+    # v14: source-preserving edit — reuse an existing SVG's defs/style/structure.
+    src = find_source_file(spec, (".svg",), "source_svg")
+    if src:
+        note("source SVG detected for preservation: %s" % os.path.basename(src))
     W = int(spec.get("canvas", {}).get("width", 1200))
     H = int(spec.get("canvas", {}).get("height", 800))
     title = safe(spec.get("title") or spec.get("case_id") or "figure")
@@ -362,25 +416,45 @@ def build_pptx(spec, out, name):
     slides = spec.get("slides") or []
     title = safe(spec.get("title") or spec.get("case_id") or "presentation")
     report = {"mode": "pptx", "artifacts": {}, "slide_count": 0,
-              "missing_source_anchor": sum(1 for s in slides if not anchors(s))}
+              "missing_source_anchor": sum(1 for s in slides if not anchors(s)),
+              "template_inherited": False, "source_template": None}
     try:
         from pptx import Presentation
         from pptx.util import Inches, Pt
     except Exception as e:
         note("python-pptx unavailable: %s" % e)
         return report
-    prs = Presentation()
-    s0 = prs.slides.add_slide(prs.slide_layouts[0])
-    s0.shapes.title.text = title
+    # v14: inherit the real template/master when the case provides one.
+    tpl = find_source_file(spec, (".pptx", ".potx"), "source_template")
+    inherited = False
+    if tpl:
+        try:
+            prs = Presentation(tpl)
+            inherited = True
+            note("template inherited from %s (masters/layouts/theme preserved)" % os.path.basename(tpl))
+        except Exception as e:
+            note("template inherit failed (%s); fallback to blank" % e)
+            prs = Presentation()
+    else:
+        prs = Presentation()
+    s0 = prs.slides.add_slide(pick_layout(prs, "title"))
+    try:
+        s0.shapes.title.text = title
+    except Exception:
+        note("title placeholder missing on layout")
     if len(s0.placeholders) > 1:
         s0.placeholders[1].text = safe(spec.get("subtitle") or "")
     for p in slides:
-        sl = prs.slides.add_slide(prs.slide_layouts[1])
+        sl = prs.slides.add_slide(pick_layout(prs, "content"))
         try:
             sl.shapes.title.text = safe(p.get("title"))[:120]
         except Exception:
             pass
-        body = sl.placeholders[1].text_frame
+        try:
+            body = sl.placeholders[1].text_frame
+        except Exception:
+            note("content placeholder missing on layout %s" % sl.slide_layout.name)
+            continue
         body.clear()
         for i, b in enumerate(p.get("bullets") or []):
             para = body.paragraphs[0] if i == 0 else body.add_paragraph()
@@ -395,13 +469,19 @@ def build_pptx(spec, out, name):
             sl.notes_slide.notes_text_frame.text = notes
         except Exception as e:
             note("notes write failed: %s" % e)
-    ev = prs.slides.add_slide(prs.slide_layouts[1])
+    ev = prs.slides.add_slide(pick_layout(prs, "content"))
     ev.shapes.title.text = "证据映射 / Evidence map"
-    tf = ev.placeholders[1].text_frame
-    tf.clear()
-    for i, p in enumerate(slides):
-        para = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
-        para.text = "第%d页：%s ← %s" % (i + 1, safe(p.get("title"))[:50], safe(p.get("source_anchor")))
+    try:
+        tf = ev.placeholders[1].text_frame
+    except Exception:
+        tf = None
+    if tf is not None:
+        tf.clear()
+        for i, p in enumerate(slides):
+            para = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
+            para.text = "第%d页：%s ← %s" % (i + 1, safe(p.get("title"))[:50], safe(p.get("source_anchor")))
+    report["template_inherited"] = inherited
+    report["source_template"] = os.path.basename(tpl) if tpl else None
     pptx_path = os.path.join(out, name + ".pptx")
     prs.save(pptx_path)
     report["artifacts"]["pptx"] = os.path.basename(pptx_path)

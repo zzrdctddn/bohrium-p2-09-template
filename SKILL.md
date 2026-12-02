@@ -1,7 +1,7 @@
 ---
 name: tfa-template
 description: 面向「学术 PPT 模板与格式适配」任务的 Agent Skill：把已有汇报内容适配到指定模板与软件版本，做到占位符/字号/配色/页脚规则被遵守、换机与导出 PDF 不崩版、源文件可编辑。当用户要求学术 PPT 模板与格式适配、需要可编辑源文件与合规导出件、并要求每个关键元素/每页可回溯来源时使用。输出含核心账本、可编辑主产物、导出检查与自检结果。
-version: 8.0.0
+version: 8.1.0
 license: MIT
 ---
 
@@ -14,6 +14,7 @@ license: MIT
 
 1. **先落盘**：立即在 `/app/output/result.json` 写入 `{"case_id": "<原样回填>", "status": "partial"}`，确保预算耗尽也有文件。
 2. **读真实输入**：用工具打开 `/input/case.json` 与材料文件（PDF 要真解析，不按标签臆测）。若 case.json 有 `output_contract`，`result.json` 逐字保留其每个字段键名并回填 `case_id`。
+   **检查是否有起始模板**：列出 `/input` 下文件，若有 `.pptx`/`.potx` 模板或 case.json 指明起始 deck，把其绝对路径写入 spec.json 的 `source_template` 字段——构建器会在该模板的真实母版/版式/主题上适配，而非从零套壳。母版继承是本类题的核心得分点，务必检查。
 3. **抽取内容**（你唯一需要动脑的事）：从材料抽 逐页标题、要点、主张、来源定位、证据（每条带来源），每条带 `source_anchor`（材料文件+段落/页码/图表号）。**每条都要能在材料里指出来**。
 4. **一键构建**：把抽取结果写成 `/app/work/spec.json`（格式见 §2 / `examples/spec_example.json`），运行：
    ```
@@ -21,7 +22,7 @@ license: MIT
    ```
    构建器自动生成 可编辑 PPTX（含备注与证据映射页）+ PDF 预览。**你不需要填写任何 x/y 坐标**——布局自动完成。检查 `/app/output/build_report.json` 的 `missing_source_anchor` 必须为 0；非 0 就补 source_anchor 重跑一次。
 5. **完成 result.json（一次写好，不反复校验）**：把 `status` 更新为 `success`（仅当产物已生成且必填字段全部有值；材料缺失/无法完成才写 `partial`/`blocked`）。填入 artifacts 路径、evidence_map、export_checks、usage_gain_evidence、uncertainties、change_log。`parse.status`（能否读到材料）与 `case_status`（合同字段是否答全）分开写；每条 evidence 带 `{file,locator,quote}` 指向原文可核验处，但不是逐字校验循环。字段要求见 §3。
-7. **自检一次**：运行 `python /skills/weekly-skill/scripts/verify_result.py /app/output/result.json`，修明显问题即可，不必循环到 PASS。
+6. **自检一次**：运行 `python /skills/weekly-skill/scripts/verify_result.py /app/output/result.json`，修明显问题即可，不必循环到 PASS。
 
 ## 2. spec.json 格式（零坐标，只填科学内容）
 

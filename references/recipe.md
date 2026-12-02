@@ -16,3 +16,7 @@
 
 ## 反例（不要做）
 - 不要手填坐标浪费预算；不要让 agent 手写绘图代码；不要补造材料外的实体/数值。
+
+## v14 起始文件继承（核心）
+- 若 /input 有 .pptx/.potx 模板或 case.json 指明起始 deck：把绝对路径写进 spec.json 的 `source_template` 字段。构建器用 `Presentation(模板路径)` 打开，在真实母版/版式/主题上适配（保留主题色/字体/母版继承），build_report 会记 `template_inherited=true`。这是模板适配题的核心得分点，务必先检查 /input。
+- 没有起始文件就不填该字段，构建器自动从零生成（已验证的稳定回退）。**不要编造不存在的模板路径。**
