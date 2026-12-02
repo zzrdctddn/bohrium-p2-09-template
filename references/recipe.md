@@ -20,3 +20,10 @@
 ## v14 起始文件继承（核心）
 - 若 /input 有 .pptx/.potx 模板或 case.json 指明起始 deck：把绝对路径写进 spec.json 的 `source_template` 字段。构建器用 `Presentation(模板路径)` 打开，在真实母版/版式/主题上适配（保留主题色/字体/母版继承），build_report 会记 `template_inherited=true`。这是模板适配题的核心得分点，务必先检查 /input。
 - 没有起始文件就不填该字段，构建器自动从零生成（已验证的稳定回退）。**不要编造不存在的模板路径。**
+
+
+## v15 source-preserving edit（核心得分点）
+- 先列 `/input` 全部文件；有起始文件必须把绝对路径写入 spec 的 `source_template`（PPTX/SVG）或 `source_data`（图表）。
+- 构建器会解析源 DOM、保留原有节点并在其上增量编辑，同时交付 `<name>_source_original.*` 作为可核验证据。
+- 检查 `build_report.json` 的 `source_preserved=true`（无源文件时为 false 属正常），并把该字段写入 result.json 的 provenance。
+- 找不到源文件不要编造路径；留空走已验证的从零生成路径。
