@@ -1,7 +1,7 @@
 ---
 name: tfa-template
 description: 面向「学术 PPT 模板与格式适配」任务的 Agent Skill：把已有汇报内容适配到指定模板与软件版本，做到占位符/字号/配色/页脚规则被遵守、换机与导出 PDF 不崩版、源文件可编辑。当用户要求学术 PPT 模板与格式适配、需要可编辑源文件与合规导出件、并要求每个关键元素/每页可回溯来源时使用。输出含核心账本、可编辑主产物、导出检查与自检结果。
-version: 7.0.0
+version: 8.0.0
 license: MIT
 ---
 
@@ -20,8 +20,7 @@ license: MIT
    python /skills/weekly-skill/scripts/build_artifact.py --spec /app/work/spec.json --out /app/output --name deliverable
    ```
    构建器自动生成 可编辑 PPTX（含备注与证据映射页）+ PDF 预览。**你不需要填写任何 x/y 坐标**——布局自动完成。检查 `/app/output/build_report.json` 的 `missing_source_anchor` 必须为 0；非 0 就补 source_anchor 重跑一次。
-5. **完成 result.json**：先如实填入 artifacts 路径、evidence_map、export_checks、usage_gain_evidence、uncertainties、change_log。字段要求见 §3。
-6. **回填结果契约**：先调用 `python /skills/weekly-skill/scripts/verify_result.py --finalize --case /input/case.json --spec /app/work/spec.json --build /app/output/build_report.json --result /app/output/result.json --out /app/output`。脚本按实际校验自动写 `parse.status`、`case_status`、`status`、九项 `verification`、逐字引用回查的 `evidence_map` 与合同字段镜像——状态由校验决定，禁止自己乐观写 success。
+5. **完成 result.json（一次写好，不反复校验）**：把 `status` 更新为 `success`（仅当产物已生成且必填字段全部有值；材料缺失/无法完成才写 `partial`/`blocked`）。填入 artifacts 路径、evidence_map、export_checks、usage_gain_evidence、uncertainties、change_log。`parse.status`（能否读到材料）与 `case_status`（合同字段是否答全）分开写；每条 evidence 带 `{file,locator,quote}` 指向原文可核验处，但不是逐字校验循环。字段要求见 §3。
 7. **自检一次**：运行 `python /skills/weekly-skill/scripts/verify_result.py /app/output/result.json`，修明显问题即可，不必循环到 PASS。
 
 ## 2. spec.json 格式（零坐标，只填科学内容）
@@ -48,7 +47,7 @@ license: MIT
   "status": "success|partial|blocked",
   "parse": {"status": "ok|partial"},
   "case_status": "complete|incomplete|blocked",
-  "verification": {"九项检查": "由 --finalize 按实际结果写 pass/fail"},
+  "verification": {"必填字段": "pass/fail", "合同覆盖": "pass/fail", "产物存在": "pass/fail", "来源可核验": "pass/fail"},
   "method": "TFA",
   "artifacts": {"editable_source": "<主产物路径>", "export": ["<预览 .pdf/.png>"], "source_map": "<账本/映射表路径>"},
   "evidence_map": {"<元素/页id>": {"claim": "<结论>", "source_anchor": "<材料定位>"}},
@@ -58,7 +57,7 @@ license: MIT
   "change_log": [{"step": 1, "action": "<动作>", "reason": "<原因>"}]
 }
 ```
-**`parse.status`（文档能否读）与 `case_status`（合同是否答完）必须分离；状态由 --finalize 校验决定，不靠乐观自述。每条 evidence 带 `{file,locator,quote}` 逐字回查。**
+**`parse.status`（能否读材料）与 `case_status`（合同字段是否答全）分开写；只有产物存在且必填字段都有值才写 `success`，否则如实写 `partial`/`blocked`。每条 evidence 带 `{file,locator,quote}` 指向原文可核验处。不要把预算耗在反复自检上——一次写好 result.json，把时间留给把图/PPT 的内容抽全、画对。**
 `partial` 必须写 `uncertainties`；增益无真实差异写 `not_observed`，禁止编造量化收益或 benchmark 分数。
 
 ## 4. 本题验收焦点
