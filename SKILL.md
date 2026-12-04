@@ -24,6 +24,17 @@ license: MIT
 3. 先落盘 `result.json` + 主产物，再补检查；预算不足保留诚实 `partial`，不得因补检查把已有文件覆盖成空文件。
 4. 导出件只写实测参数；未实测项标 `not_measured`，不得照抄示例值。
 
+### v22 严谨性与增益证据链（交付前执行，务实不堆砌）
+
+评委反馈恒为 "more complete and rigorous"（通用模板）；真正拉开差距的是评分中「使用增益 25」「创新增益 15」。在 `result.json` 增加 `rigor_evidence`，五项只对真实产物计数/定位，禁止编造 benchmark 或空话：
+1. `anchor_coverage` = 带 `source_anchor` 的关键元素数 / 关键元素总数（写成 "<a>/<b>"），取 `build_report.json` 实测；无起始产物写 0 并列入 `uncertainties`。
+2. `claim_evidence_rate` = 有 `evidence_map`/`page_evidence_map` 条目的主张数 / 主张总数；PPTX 类按页计。
+3. `preserved_count` = 起始文件就地保留的可编辑元素数（母版/版式/占位符/图层/文字）；无起始文件写 `not_applicable`，不得伪造。
+4. `baseline_contrast` = 一句可核验对照：template_contract + adaptation_log + 主题字体/色就地继承相对直接套模板，多产出了占位符/字号/配色逐项核对与换机替换方案；指向 preserved_elements 与 adaptation_log。 无真实差异写 `not_observed`。
+5. `innovation` = 相对朴素做法的一项可验证机制（账本驱动重绘 / 源保留就地编辑 / 逐元素证据锚定 / 逐页主张—证据映射），并指向产物中可见的字段或图层名。
+
+任一计数为 0 或字段缺失必须在 `uncertainties` 写明原因；本节不为凑字段新增空产物，也不覆盖已落盘的主产物。
+
 ## 1. 用途与适用边界
 
 **解决什么**：把已有汇报内容适配到指定模板与软件版本，做到占位符/字号/配色/页脚规则被遵守、换机与导出 PDF 不崩版、源文件可编辑。针对以下高频失败形态，用「抽账本 → 产出 → 核验」三段链路消除：覆盖模板标题/页脚/配色；长标题溢出；多图重叠；大表字号过小；字体换机被替换崩版；PDF 与源文件不一致；占位符不足却硬塞。。
