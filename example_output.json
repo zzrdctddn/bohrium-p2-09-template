@@ -1,0 +1,58 @@
+{
+  "case_id": "DEMO-NOT-A-REAL-CASE",
+  "status": "success",
+  "note": "填写粒度示范（非真实案例）：展示每个字段应填到什么程度。真实执行须用 case.json 材料替换所有示例值；本文件不作为答案提交。",
+  "method": "TFA",
+  "artifacts": {
+    "editable_source": "/app/output/adapted.pptx",
+    "export": [
+      "/app/output/adapted.pdf"
+    ],
+    "source_map": "adapt_log.json：每页 layout 名+来源；template_contract.json 为模板规则"
+  },
+  "evidence_map": {
+    "page-1": {
+      "claim": "封面（示例）",
+      "layout": "Title Slide",
+      "source_anchor": "材料封面"
+    },
+    "page-5": {
+      "claim": "结果准确率 91.2%（示例）",
+      "layout": "Title and Content",
+      "adapt_note": "长标题两行不溢出",
+      "source_anchor": "材料第5页；数值见表3"
+    },
+    "page-9": {
+      "claim": "结论（示例）",
+      "layout": "Title and Content",
+      "source_anchor": "材料结论节"
+    }
+  },
+  "export_checks": {
+    "format": "PPTX + PDF",
+    "resolution": "PDF 为矢量",
+    "font": "主题字体名（探测后填）",
+    "color": "RGB",
+    "linewidth": "N/A",
+    "render_checks": {
+      "pages_pptx": "实际页数",
+      "pages_pdf": "实际页数",
+      "font_missing": "无/具体缺失字体",
+      "figures_lost": "无/具体丢图页"
+    }
+  },
+  "usage_gain_evidence": {
+    "baseline": "基础 Agent 只修封面前三页、其余旧版式，字体换机崩版",
+    "quality_delta": "读真实模板版式逐页继承，字号/页脚/主题色按 contract 落实",
+    "verification": "adapt_log.json 每页 layout 可查；render_checks 页数一致"
+  },
+  "uncertainties": [],
+  "human_review_items": [],
+  "change_log": [
+    {
+      "step": 1,
+      "action": "按模板版式适配 10 页并逐页记录 layout",
+      "reason": "整册一致"
+    }
+  ]
+}
